@@ -37,6 +37,9 @@ ARCHIVE_EXTS = {
     ".wim", ".zipx", ".001",
 }
 
+# 파일 하나만 압축하는 형식
+STREAM_EXTS = (".gz", ".bz2", ".xz", ".zst", ".lzma", ".z")
+
 # 구글 드라이브 폴더 다운로드: 폴더명-20261201T051233Z-001.zip
 DRIVE_RE = re.compile(r"^(?P<base>.+)-(?P<stamp>\d{8}T\d{6}Z)-(?P<num>\d{3})\.zip$", re.IGNORECASE)
 
@@ -406,6 +409,17 @@ def extract_job(job: Job | list[str] | str, dest_parent: Optional[str] = None, m
             _remove_tmp(tmp)
             tmp = tmp2
             got_files = f2
+
+        # .gz/.bz2/.xz 같은 단일 파일 압축은 안쪽 이름 대신 압축파일 이름에서 확장자만 뺀 이름을 씁니다.
+        # (윈도우에서 만든 gz는 한글 이름을 제대로 저장하지 못해 '__.txt'처럼 나오기 때문)
+        if len(archives) == 1:
+            low = archives[0].lower()
+            if low.endswith(STREAM_EXTS) and not low.endswith((".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst")):
+                only = _only_child(tmp)
+                if only and os.path.isfile(only):
+                    want = os.path.splitext(os.path.basename(archives[0]))[0]
+                    if want and want != os.path.basename(only):
+                        os.rename(only, os.path.join(tmp, want))
 
         normalize_names(tmp)          # 맥에서 만든 압축파일의 한글 이름 복원
         with _PLACE_LOCK:

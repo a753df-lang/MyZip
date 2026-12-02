@@ -133,6 +133,16 @@ def test_tar_gz_double_extract(w):
     assert digest_tree(Path(r.output)) == digest_tree(src / "자료")
 
 
+def test_gz_uses_archive_name_not_header(w):
+    """윈도우에서 만든 gz는 안쪽 이름이 '__.txt'처럼 깨져 있을 수 있음 → 압축파일 이름을 씀"""
+    import gzip
+    with open(w / "보고서.txt.gz", "wb") as f:
+        with gzip.GzipFile(filename="__.txt", mode="wb", fileobj=f) as g:
+            g.write(b"report")
+    r = ops.extract_job(str(w / "보고서.txt.gz"), str(w / "out"))
+    assert Path(r.output).name == "보고서.txt" and Path(r.output).read_bytes() == b"report"
+
+
 def test_single_gz_file(w):
     (w / "로그.txt").write_bytes(b"hello " * 1000)
     sz(["a", "-tgzip", str(w / "로그.txt.gz"), str(w / "로그.txt")])
@@ -497,7 +507,7 @@ def test_mac_nfd_names_restored(w, fmt):
     r = ops.extract_job(str(w / f"맥.{fmt}"), str(w / "out"))
     out = Path(r.output)
     assert out.name == "바다 사진"
-    names = {str(p.relative_to(out)) for p in out.rglob("*")}
+    names = {p.relative_to(out).as_posix() for p in out.rglob("*")}
     assert names == {"바다.jpg", "여름 메모.txt", "english.txt", "깊은", "깊은/폴더", "깊은/폴더/한글.bin"}
     expect = {unicodedata.normalize("NFC", k): v for k, v in digest_tree(src / NFD("바다 사진")).items()}
     assert digest_tree(out) == expect
