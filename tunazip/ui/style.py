@@ -12,7 +12,7 @@ WARN = "#B45309"
 
 QSS = f"""
 * {{ font-family: 'Malgun Gothic', 'Noto Sans KR', sans-serif; font-size: 10pt; color: {TEXT}; }}
-QMainWindow, QDialog {{ background: #FFFFFF; }}
+QMainWindow, QDialog, QMessageBox, QInputDialog {{ background: #FFFFFF; }}
 QPushButton {{ height: 34px; padding: 0 16px; border: 1px solid {BORDER}; border-radius: 9px; background: #FFFFFF; }}
 QPushButton:hover {{ background: {BG_SOFT}; }}
 QPushButton:disabled {{ color: #9CA3AF; }}
@@ -25,6 +25,7 @@ QPushButton[target="true"] {{ height: 56px; text-align: center; }}
 QPushButton[target="true"]:checked {{ border: 2px solid {ACCENT}; background: {ACCENT_SOFT}; }}
 QPushButton[link="true"] {{ border: 0; background: transparent; padding: 0; color: #374151; text-align: left; }}
 QLineEdit, QSpinBox, QComboBox {{ height: 34px; padding: 0 10px; border: 1px solid {BORDER}; border-radius: 9px; background: #FFFFFF; }}
+QTreeWidget, QTableWidget, QAbstractScrollArea {{ background: #FFFFFF; color: {TEXT}; }}
 QTreeWidget {{ border: 0; }}
 QTreeWidget::item {{ height: 34px; padding-left: 8px; padding-right: 8px; border-bottom: 1px solid #F1F3F6; }}
 QTreeWidget::item:selected {{ background: {ACCENT_SOFT}; color: {TEXT}; }}
@@ -39,3 +40,35 @@ QFrame[notice="true"] {{ border: 0; border-radius: 10px; background: {ACCENT_SOF
 QFrame[footer="true"] {{ border-top: 1px solid {LINE}; background: #FFFFFF; }}
 QCheckBox {{ spacing: 8px; }}
 """
+
+
+def apply(app) -> None:
+    """윈도우가 다크 모드여도 디자인대로 밝은 화면으로 고정합니다."""
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtGui import QColor, QPalette
+
+    try:
+        app.styleHints().setColorScheme(Qt.ColorScheme.Light)   # Qt 6.8+
+    except AttributeError:
+        pass
+    app.setStyle("Fusion")
+    pal = QPalette()
+    white, text = QColor("#FFFFFF"), QColor(TEXT)
+    for group in (QPalette.ColorGroup.Active, QPalette.ColorGroup.Inactive):
+        pal.setColor(group, QPalette.ColorRole.Window, white)
+        pal.setColor(group, QPalette.ColorRole.Base, white)
+        pal.setColor(group, QPalette.ColorRole.AlternateBase, QColor(BG_SOFT))
+        pal.setColor(group, QPalette.ColorRole.Button, white)
+        pal.setColor(group, QPalette.ColorRole.WindowText, text)
+        pal.setColor(group, QPalette.ColorRole.Text, text)
+        pal.setColor(group, QPalette.ColorRole.ButtonText, text)
+        pal.setColor(group, QPalette.ColorRole.PlaceholderText, QColor("#9CA3AF"))
+        pal.setColor(group, QPalette.ColorRole.Highlight, QColor(ACCENT_SOFT))
+        pal.setColor(group, QPalette.ColorRole.HighlightedText, text)
+        pal.setColor(group, QPalette.ColorRole.ToolTipBase, white)
+        pal.setColor(group, QPalette.ColorRole.ToolTipText, text)
+    pal.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, QColor("#9CA3AF"))
+    pal.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, QColor("#9CA3AF"))
+    pal.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.WindowText, QColor("#9CA3AF"))
+    app.setPalette(pal)
+    app.setStyleSheet(QSS)

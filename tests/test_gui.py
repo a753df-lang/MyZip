@@ -10,6 +10,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from PyQt6.QtCore import Qt  # noqa: E402
 from PyQt6.QtWidgets import QMessageBox, QInputDialog  # noqa: E402
 
 from tunazip import settings  # noqa: E402
@@ -32,7 +33,16 @@ def quiet(monkeypatch, tmp_path):
     from PyQt6.QtCore import QSettings
     QSettings.setPath(QSettings.Format.NativeFormat, QSettings.Scope.UserScope, str(tmp_path / "cfg"))
     settings.store().clear()
+    from PyQt6.QtWidgets import QApplication
+    from tunazip.ui import style
+    style.apply(QApplication.instance())
     return opened, msgs
+
+
+def click(qtbot, button):
+    """사용자가 실제로 버튼을 누르는 것과 똑같이 마우스로 클릭합니다."""
+    assert button.isEnabled() and button.isVisible() or button.isEnabled()
+    qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
 
 
 def wait_idle(qtbot, cond, timeout=20000):
@@ -52,7 +62,7 @@ def test_main_window_open_and_extract(qtbot, tmp_path, quiet):
     assert w.stack.currentIndex() == 1
     assert "자동으로 정리" in w.notice_text.text()
     assert w.tree.topLevelItemCount() == 1
-    w.extract_clicked()
+    click(qtbot, w.extract_btn)                # '풀기' 버튼을 실제로 누름
     wait_idle(qtbot, lambda: "다 풀었어요" in w.notice_text.text())
     assert (tmp_path / "까치" / "a.txt").read_bytes() == b"A"
     assert (tmp_path / "까치" / "사진" / "b.jpg").exists()
@@ -85,6 +95,7 @@ def test_batch_dialog(qtbot, tmp_path, quiet):
     (box / "깨진.zip").write_bytes(b"PK\x03\x04garbage")
     d = dialogs.BatchDialog(None, str(box))
     qtbot.addWidget(d)
+    d.show()
     assert d.list.topLevelItemCount() == 4
     d.orig.button(1).setChecked(True)          # 휴지통으로
     import send2trash
@@ -94,7 +105,7 @@ def test_batch_dialog(qtbot, tmp_path, quiet):
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(send2trash, "send2trash", lambda p: (trashed.append(p), os.remove(p)))
         mp.setattr(QInputDialog, "getText", lambda *a, **k: ("xyz", True))
-        d.start()
+        click(qtbot, d.go)                     # '모두 풀기' 버튼을 실제로 누름
         wait_idle(qtbot, lambda: d.go.text() == "다 끝났어요")
     statuses = {d.list.topLevelItem(i).text(0): d.list.topLevelItem(i).text(2) for i in range(4)}
     assert statuses["하나.zip"] == "완료" and statuses["둘.7z"] == "완료" and statuses["비밀.zip"] == "완료"
@@ -115,8 +126,9 @@ def test_split_dialog(qtbot, tmp_path, quiet):
     settings.set_mail_presets([("테스트", 1_000_000)])
     d2 = dialogs.SplitDialog(None, [str(src)])
     qtbot.addWidget(d2)
+    d2.show()
     assert "최대" in d2.result.text()
-    d2.run()
+    click(qtbot, d2.go)
     wait_idle(qtbot, lambda: len(list(tmp_path.glob("현장 사진_*.zip"))) >= 3, 30000)
     parts = sorted(tmp_path.glob("현장 사진_*.zip"))
     names = []
@@ -136,8 +148,9 @@ def test_merge_dialog(qtbot, tmp_path, quiet):
     job = ops.find_archives(str(dl))[0]
     d = dialogs.MergeDialog(None, job)
     qtbot.addWidget(d)
+    d.show()
     d.trash.setChecked(False)
-    d.run()
+    click(qtbot, d.go)
     wait_idle(qtbot, lambda: (dl / "자료" / "2" / "f.txt").exists())
     assert (dl / "자료" / "1" / "f.txt").read_text() == "1"
 
@@ -147,8 +160,9 @@ def test_compress_dialog(qtbot, tmp_path, quiet):
     make_tree(src, {"a.txt": b"a", "b": {"c.txt": b"c"}})
     d = dialogs.CompressDialog(None, [str(src)])
     qtbot.addWidget(d)
-    d.fmt.button(1).setChecked(True)     # 7z
-    d.run()
+    d.show()
+    click(qtbot, d.fmt.button(1))        # 7z
+    click(qtbot, d.go)
     wait_idle(qtbot, lambda: (tmp_path / "자료.7z").exists())
     r = ops.extract_job(str(tmp_path / "자료.7z"), str(tmp_path / "chk"))
     assert digest_tree(Path(r.output)) == digest_tree(src)
@@ -157,9 +171,10 @@ def test_compress_dialog(qtbot, tmp_path, quiet):
 def test_settings_dialog_saves(qtbot, tmp_path):
     d = dialogs.SettingsDialog(None)
     qtbot.addWidget(d)
-    d.orig.button(1).setChecked(True)
+    d.show()
+    click(qtbot, d.orig.button(1))
     d.table.item(1, 1).setText("12")
-    d.save()
+    click(qtbot, d.save_btn)
     assert settings.original_mode() == "trash"
     assert dict(settings.mail_presets())["네이버 메일"] == 12 * 1024 * 1024
 
@@ -237,3 +252,83 @@ def test_main_window_shows_mac_names(qtbot, tmp_path, quiet):
     wait_idle(qtbot, lambda: w.archive is not None)
     top = w.tree.topLevelItem(0)
     assert top.text(0) == "바다" and top.child(0).text(0) == "사진.jpg"
+
+
+
+def test_batch_button_with_delete_confirm(qtbot, tmp_path, quiet):
+    """'영구 삭제'를 고르고 '모두 풀기'를 실제로 눌렀을 때 확인 후 끝까지 동작"""
+    src = tmp_path / "src"
+    make_tree(src, {"a": {"x.txt": b"x"}})
+    box = tmp_path / "box"
+    box.mkdir()
+    sz(["a", "-tzip", str(box / "a.zip"), "a"], cwd=src)
+    d = dialogs.BatchDialog(None, str(box))
+    qtbot.addWidget(d)
+    d.show()
+    click(qtbot, d.orig.button(2))
+    click(qtbot, d.go)
+    wait_idle(qtbot, lambda: d.go.text() == "다 끝났어요")
+    assert (box / "a" / "x.txt").read_bytes() == b"x" and not (box / "a.zip").exists()
+
+
+def test_light_theme_even_in_dark_mode(qtbot, tmp_path):
+    """윈도우 다크 모드여도 목록이 흰 배경 + 진한 글자로 보여야 함"""
+    from PyQt6.QtGui import QColor, QPalette
+    from PyQt6.QtWidgets import QApplication
+    from tunazip.ui import style
+    app = QApplication.instance()
+    dark = QPalette()
+    for role in (QPalette.ColorRole.Window, QPalette.ColorRole.Base, QPalette.ColorRole.Button):
+        dark.setColor(role, QColor("#202020"))
+    for role in (QPalette.ColorRole.Text, QPalette.ColorRole.WindowText):
+        dark.setColor(role, QColor("#FFFFFF"))
+    app.setPalette(dark)                       # 다크 모드 흉내
+    try:
+        app.styleHints().setColorScheme(Qt.ColorScheme.Dark)
+    except AttributeError:
+        pass
+    style.apply(app)                           # 프로그램 시작 때 하는 것과 같음
+    box = tmp_path / "box"
+    box.mkdir()
+    with zipfile.ZipFile(box / "음악.zip", "w") as zf:
+        zf.writestr("a.mp3", "x")
+    d = dialogs.BatchDialog(None, str(box))
+    qtbot.addWidget(d)
+    d.resize(720, 600)
+    d.show()
+    qtbot.waitExposed(d)
+    vp = d.list.viewport()
+    img = vp.grab().toImage()
+    bg = img.pixelColor(img.width() - 5, img.height() - 5)
+    assert bg.lightness() > 240, bg.name()
+    assert d.list.palette().color(QPalette.ColorRole.Text).lightness() < 80
+    m = main_window.MainWindow()
+    qtbot.addWidget(m)
+    m.show()
+    img = m.tree.viewport().grab().toImage()
+    assert img.pixelColor(img.width() - 5, img.height() - 5).lightness() > 240
+
+
+def test_unexpected_error_shows_message_not_crash(qtbot, tmp_path, monkeypatch, quiet):
+    """작업 스레드에서 예상 못 한 오류가 나도 꺼지지 않고 오류 창 + 기록"""
+    import sys as _sys
+    from tunazip import app as appmod
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    old = _sys.excepthook
+    shown = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: shown.append(a[2]))
+    try:
+        appmod.install_error_handler()
+        from PyQt6.QtCore import QThread
+
+        class Boom(QThread):
+            def run(self):
+                raise RuntimeError("테스트용 오류")
+        t = Boom()
+        t.start()
+        wait_idle(qtbot, lambda: bool(shown))
+        t.wait()
+    finally:
+        _sys.excepthook = old
+    assert "테스트용 오류" in shown[0]
+    assert "테스트용 오류" in (tmp_path / "TunaZip" / "error.log").read_text(encoding="utf-8")

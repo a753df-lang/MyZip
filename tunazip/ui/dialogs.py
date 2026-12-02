@@ -108,6 +108,13 @@ class BatchRunner(QThread):
 
     def run(self):
         need_pw = []
+        try:
+            self._run(need_pw)
+        finally:
+            # 무슨 일이 있어도 화면에 '끝났다'를 알려 멈춘 것처럼 보이지 않게 합니다.
+            self.finished_all.emit(sorted(need_pw))
+
+    def _run(self, need_pw):
         done = 0
         workers = 2 if (os.cpu_count() or 2) >= 4 else 1
 
@@ -138,7 +145,6 @@ class BatchRunner(QThread):
             for _ in pool.map(one, self.indices):
                 done += 1
                 self.overall.emit(int(done * 100 / max(1, len(self.indices))))
-        self.finished_all.emit(sorted(need_pw))
 
 
 class BatchDialog(BaseDialog):
@@ -205,7 +211,7 @@ class BatchDialog(BaseDialog):
         self.cancel_btn = QPushButton("닫기")
         self.cancel_btn.clicked.connect(self.close_or_stop)
         self.go = primary("모두 풀기")
-        self.go.clicked.connect(self.start)
+        self.go.clicked.connect(lambda: self.start())
         self.set_footer(self.cancel_btn, self.go)
         self.path.editingFinished.connect(self.scan)
         if folder:
@@ -339,9 +345,9 @@ class MergeDialog(BaseDialog):
 
         move = QPushButton("위치 바꾸기")
         move.clicked.connect(self.change_dest)
-        go = primary("합쳐서 풀기")
+        self.go = go = primary("합쳐서 풀기")
         go.setEnabled(not job.missing)
-        go.clicked.connect(self.run)
+        go.clicked.connect(lambda: self.run())
         self.set_footer(move, go)
 
     def change_dest(self):
@@ -428,8 +434,8 @@ class SplitDialog(BaseDialog):
 
         cancel = QPushButton("취소")
         cancel.clicked.connect(self.reject)
-        go = primary("압축하기")
-        go.clicked.connect(self.run)
+        self.go = go = primary("압축하기")
+        go.clicked.connect(lambda: self.run())
         self.set_footer(cancel, go)
         self.update_result()
 
@@ -521,8 +527,8 @@ class CompressDialog(BaseDialog):
 
         mail = QPushButton("메일로 보내기 (분할 압축)…")
         mail.clicked.connect(self.to_mail)
-        go = primary("압축하기")
-        go.clicked.connect(self.run)
+        self.go = go = primary("압축하기")
+        go.clicked.connect(lambda: self.run())
         self.set_footer(mail, go)
 
     def to_mail(self):
@@ -589,8 +595,8 @@ class SettingsDialog(BaseDialog):
 
         cancel = QPushButton("취소")
         cancel.clicked.connect(self.reject)
-        save = primary("저장")
-        save.clicked.connect(self.save)
+        self.save_btn = save = primary("저장")
+        save.clicked.connect(lambda: self.save())
         self.set_footer(cancel, save)
 
     def reset_presets(self):

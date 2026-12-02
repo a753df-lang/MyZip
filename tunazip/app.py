@@ -20,8 +20,12 @@ import getpass
 import json
 import os
 import sys
+import threading
+import traceback
+from datetime import datetime
+from typing import Optional
 
-from PyQt6.QtCore import QTimer
+from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 from PyQt6.QtGui import QIcon
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import QApplication
@@ -33,7 +37,7 @@ from .ui.common import open_path, resource_path, run_task, show_error
 from .ui.dialogs import BatchDialog, CompressDialog, MergeDialog, SplitDialog
 from .ui.flows import extract_with_ui
 from .ui.main_window import MainWindow
-from .version import APP_NAME
+from .version import APP_NAME, VERSION
 
 SERVER = f"{APP_NAME}-{getpass.getuser()}"
 COMMANDS = {"--x-smart", "--x-folder", "--batch", "--zip", "--compress", "--mail", "--open", "--fix-names"}
@@ -169,6 +173,46 @@ class Controller:
             return
 
 
+class _ErrorBridge(QObject):
+    """어느 스레드에서 난 오류든 화면(메인 스레드)으로 넘겨서 창으로 보여줍니다."""
+    show = pyqtSignal(str)
+
+
+_bridge: Optional[_ErrorBridge] = None
+
+
+def log_path() -> str:
+    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    d = os.path.join(base, APP_NAME)
+    os.makedirs(d, exist_ok=True)
+    return os.path.join(d, "error.log")
+
+
+def install_error_handler() -> None:
+    """예상 못 한 오류가 나도 프로그램이 꺼지지 않고, 오류 내용을 창으로 보여주고 기록합니다."""
+    global _bridge
+    from PyQt6.QtWidgets import QMessageBox
+    _bridge = _ErrorBridge()
+
+    def popup(msg: str) -> None:
+        QMessageBox.warning(None, "오류가 났어요",
+                            "예상하지 못한 오류가 났어요. 원본 파일은 건드리지 않았어요.\n\n"
+                            f"{msg}\n\n기록: {log_path()}")
+    _bridge.show.connect(popup)
+
+    def hook(exc_type, exc, tb):
+        text = "".join(traceback.format_exception(exc_type, exc, tb))
+        try:
+            with open(log_path(), "a", encoding="utf-8") as f:
+                f.write(f"--- {datetime.now():%Y-%m-%d %H:%M:%S} v{VERSION}\n{text}\n")
+        except OSError:
+            pass
+        if _bridge is not None:
+            _bridge.show.emit(f"{exc_type.__name__}: {exc}")
+    sys.excepthook = hook
+    threading.excepthook = lambda a: hook(a.exc_type, a.exc_value, a.exc_traceback)
+
+
 def send_to_running(cmd: str, paths: list[str]) -> bool:
     sock = QLocalSocket()
     sock.connectToServer(SERVER)
@@ -186,7 +230,8 @@ def main(argv: list[str] | None = None) -> int:
     cmd, paths = parse(argv)
     app = QApplication(sys.argv[:1])
     app.setApplicationName(APP_NAME)
-    app.setStyleSheet(style.QSS)
+    style.apply(app)
+    install_error_handler()
     icon = resource_path("assets/tunazip.ico")
     if os.path.exists(icon):
         app.setWindowIcon(QIcon(icon))
