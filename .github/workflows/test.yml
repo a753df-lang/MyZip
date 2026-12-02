@@ -1,0 +1,30 @@
+# 브랜치에 올릴 때마다 윈도우에서 전체 테스트를 돌립니다 (릴리스 전에 확인용).
+name: test
+
+on:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+
+jobs:
+  windows-tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          choco install 7zip -y --no-progress
+          python -m pip install -q -r requirements.txt pytest pytest-qt
+      - name: Core tests
+        env:
+          TUNAZIP_7Z: C:\Program Files\7-Zip\7z.exe
+        run: python -m pytest -v --tb=short tests/test_core.py tests/test_updater.py
+      - name: GUI tests
+        if: always()
+        env:
+          TUNAZIP_7Z: C:\Program Files\7-Zip\7z.exe
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -v --tb=short tests/test_gui.py

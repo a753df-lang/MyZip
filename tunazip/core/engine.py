@@ -131,7 +131,8 @@ def run_7z(args: list[str], progress: Optional[ProgressFn] = None,
             proc.wait()
             raise Cancelled("사용자가 취소했습니다.")
     code = proc.wait()
-    text = out.decode("utf-8", errors="replace")
+    # 윈도우판 7z는 줄 끝이 \r\n이라 \n으로 맞춰야 목록을 제대로 읽습니다.
+    text = out.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
     return code, text
 
 
