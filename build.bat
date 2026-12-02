@@ -20,7 +20,8 @@ copy /y "%SEVENZIP%\License.txt" build\engine\7-Zip-License.txt >nul
 echo [3/5] 전체 기능 테스트 (하나라도 실패하면 빌드하지 않습니다)
 set TUNAZIP_7Z=%CD%\build\engine\7z.exe
 set QT_QPA_PLATFORM=offscreen
-python -m pytest -q tests || goto :err
+python -m pytest -q tests/test_core.py tests/test_updater.py || goto :err
+python -m pytest -q tests/test_gui.py || goto :err
 set QT_QPA_PLATFORM=
 
 echo [4/5] 실행 파일 만들기
